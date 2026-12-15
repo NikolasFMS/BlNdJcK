@@ -2,13 +2,13 @@
   "id": "./",
   "name": "Блайнд Джек — Настольная игра",
   "short_name": "Блайнд Джек",
-  "description": "Помощник для игры «Блайнд Джек».",
+  "description": "Автономный игровой помощник для настольной игры «Блайнд Джек» (0–10 к 21).",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "theme_color": "#0B4A37",
-  "background_color": "#F6F2E8",
+  "theme_color": "#083D2C",
+  "background_color": "#071611",
   "icons": [
     {
       "src": "./icons/pwa-192x192.png",

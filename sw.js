@@ -1,7 +1,9 @@
 // Изолированный Service Worker для «Блайнд Джек» (GitHub Pages safe)
-// Удаляет ТОЛЬКО собственные устаревшие кеши с префиксом CACHE_PREFIX и никогда не трогает другие приложения на том же домене.
+// Строго изолирован в пределах своего scope (./) и префикса CACHE_PREFIX.
+// Никогда не затрагивает другие приложения на том же домене GitHub Pages и их кеши/хранилища.
 const CACHE_PREFIX = 'vanilka-blindjack-cache-';
-const CACHE_NAME = `${CACHE_PREFIX}v8`;
+const CACHE_NAME = `${CACHE_PREFIX}v10`;
+const FONTS_CACHE = `${CACHE_PREFIX}fonts-v1`;
 
 const PRECACHE_ASSETS = [
   './',
@@ -38,7 +40,7 @@ self.addEventListener('install', (event) => {
                 return cache.put(asset, res);
               }
             })
-            .catch(() => cache.add(asset))
+            .catch(() => cache.add(asset).catch(() => {}))
         )
       )
     )
@@ -51,7 +53,12 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((keys) =>
       Promise.all(
         keys
-          .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+          .filter(
+            (key) =>
+              key.startsWith(CACHE_PREFIX) &&
+              key !== CACHE_NAME &&
+              key !== FONTS_CACHE
+          )
           .map((key) => caches.delete(key))
       )
     )
@@ -63,7 +70,32 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
 
-  // Перехватываем только запросы внутри scope именно этого приложения
+  const url = new URL(req.url);
+
+  // Cache Google Fonts in isolated app-prefixed cache for crisp offline typography
+  if (
+    url.origin === 'https://fonts.googleapis.com' ||
+    url.origin === 'https://fonts.gstatic.com'
+  ) {
+    event.respondWith(
+      caches.open(FONTS_CACHE).then((cache) =>
+        cache.match(req).then((cached) => {
+          if (cached) return cached;
+          return fetch(req)
+            .then((res) => {
+              if (res && (res.ok || res.type === 'opaque')) {
+                cache.put(req, res.clone());
+              }
+              return res;
+            })
+            .catch(() => cached || new Response('', { status: 504 }));
+        })
+      )
+    );
+    return;
+  }
+
+  // Strictly intercept ONLY requests inside this app's GitHub Pages scope
   if (!req.url.startsWith(self.registration.scope)) return;
 
   if (req.mode === 'navigate') {
@@ -76,16 +108,17 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         })
-        .catch(() => caches.match('./index.html').then((cached) => cached || caches.match('./')))
+        .catch(() =>
+          caches
+            .match('./index.html')
+            .then((cached) => cached || caches.match('./'))
+        )
     );
     return;
   }
 
-  const pathname = new URL(req.url).pathname;
-
-  // Для HTML/JS/CSS/manifest: сначала сеть (чтобы обновления на GitHub Pages подхватывались сразу),
-  // а при офлайне — мгновенный возврат из локального кеша.
-  if (isCoreAsset(pathname)) {
+  // Core files: network-first so GitHub Pages updates arrive immediately, instant offline fallback
+  if (isCoreAsset(url.pathname)) {
     event.respondWith(
       fetch(req)
         .then((res) => {
@@ -100,7 +133,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Для иконок и графики: сначала кеш, затем сеть
+  // Icons & static media: cache-first with background network populate
   event.respondWith(
     caches.match(req).then((cached) => {
       if (cached) return cached;
